@@ -15,8 +15,11 @@ done
 run person_1 person & run person_2 person & run billing_1 billing & run billing_2 billing &
 run billing_q_1 billing_q & run quote_1 quote & wait
 run lockout_1 lockout & run address_1 address & run claim_status_1 claim_status & wait
+run policy_status_1 policy_status & run policy_status_2 policy_status & wait
 # Add then remove the same test driver / test vehicle, so the policy ends unchanged.
 (run driver_add_1 driver_add && run driver_remove_1 driver_remove) &
 (run vehicle_add_1 vehicle_add && run vehicle_remove_1 vehicle_remove) & wait
+(run driver_add_split_1 driver_add_split && run driver_remove_2 driver_remove) &
+(run vehicle_add_split_1 vehicle_add_split && run vehicle_remove_2 vehicle_remove) & wait
 run address_2 address & run claim_status_2 claim_status & wait
 python3 -I td_score.py $OUT/*.json | grep -E '^(PASS|FAIL)'

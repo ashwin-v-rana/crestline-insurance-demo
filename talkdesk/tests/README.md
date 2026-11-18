@@ -30,7 +30,7 @@ the token on 2026-10-25):
 | Scope | Used for | Needed? |
 |---|---|---|
 | `ai-agent-platform-agents:read` | Read agent systems, versions and full config (export, diff, re-read before a save) | Required |
-| `ai-agent-platform-agents:write` | Save the draft (`PUT /multi-agent/manage/agent-system`) | Required for API edits |
+| `ai-agent-platform-agents:write` | Save the draft (`PUT /multi-agent/manage/agent-system`) and publish it (`POST /multi-agent/manage/agent-system/publish`) | Required for API edits |
 | `ai-agent-context:write` | Start simulator sessions (`POST /chat/context`); this test suite | Required |
 | `prompt-tuning-service:read`, `prompt-tuning-service:write` | Talkdesk Agent Evaluation jobs: list, results, transcripts, artifacts | For evals |
 | `ai-agent-conversations-export:read` | Export AI agent conversations | Optional (not used yet) |
@@ -39,9 +39,22 @@ the token on 2026-10-25):
 Also on our client but not used by this automation:
 `agent-assist-chat-rooms:write`, `agent-assist-chat-tickets:write`,
 `interactions:test`, `policies:evaluate`. Creating connections would also
-need `connections-flows:write` and `integrations:*`. Publishing through the
-API is refused, so publish in the Talkdesk UI. Databricks (LLM-call
+need `connections-flows:write` and `integrations:*`. Databricks (LLM-call
 extracts) uses its own browser login, not these scopes.
+
+## Publish
+
+Publish only after re-reading the draft and checking that its `updated_utc`
+still matches your last save (a GUI edit since then would be published too):
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $(cat .tok)" -H 'Content-Type: application/json' \
+  -d '{"account_id":"<account id>","agent_system_id":"<system id>","system_version":<draft version>,"version_desc":"<what changed>"}' \
+  https://api.talkdeskapp.com/multi-agent/manage/agent-system/publish
+```
+
+The response names the published version and the new draft version. Then
+export the published version to `../crestline-ai-agent-system_US.json`.
 
 ## Run
 
@@ -67,6 +80,9 @@ One scenario: `node td_sim.js .tok <systemId> <true|false> out.json <scenario>`.
 | `driver_add` / `driver_remove` | adds, then removes "Sam Testdriver" | Drivers Agent reports added / removed |
 | `vehicle_add` / `vehicle_remove` | adds, then removes a 1957 Studebaker Champion | Vehicle Agent reports added / removed |
 | `claim_status` | status of my claim | Claims Knowledge Agent gives a status |
+| `policy_status` | do I have an active policy | Policy Agent lists the customer's policies (read only) |
+| `driver_add_split` | add my son as a driver; gives first and last name in separate replies | driver added |
+| `vehicle_add_split` | add a car; gives year, then make, then model separately | vehicle added |
 
 Every run also fails on these Orchestrator faults:
 `answered_for_customer` (a sub-agent question answered without the customer),

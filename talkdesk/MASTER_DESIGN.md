@@ -79,13 +79,52 @@ and chat channels.
 
 ---
 
-## Implementation State (2026-10-25)
+## Implementation State (2026-11-18)
 
 The rest of this document describes the **target architecture**. This
 section documents what is **actually deployed today** in the
 `Crestline_Insurance_GOLDEN_TEMPLATE` Talkdesk agent system (named
-`Crestline Insurance v2` until version 3), version 25, published
-2026-10-25 UTC (exported as `crestline-ai-agent-system_US.json`).
+`Crestline Insurance v2` until version 3), version 26, published
+2026-11-18 UTC through the API (exported as
+`crestline-ai-agent-system_US.json`).
+Version 26 changes, all found from live LLM calls (Databricks):
+- **Policy questions.** "Do I have a policy / is it active / what's my
+  policy number" route to the Policy Agent, which lists the customer's
+  policies read-only (number, type, status, dates). Before, nothing
+  handled them and the Orchestrator apologised.
+- **Out-of-scope replies.** Every sub-agent sends only its escalate
+  JSON for requests it can't handle, and the Orchestrator sends a bare
+  "not in scope" reply to the Escalation Agent, never an apology.
+- **Human transfer.** The Escalation Agent's `transfer_to_human`
+  message reaches the Orchestrator with its quote marks stripped (or
+  as a bare line). The Orchestrator now treats any Escalation Agent
+  reply as "call `transfer_to_human` with this line"; before, it often
+  showed the line to the customer and never transferred.
+- **Collecting details.** Drivers asks "first and last name" (asks the
+  last name only if missing) and maps son/wife/dad to the relationship
+  without asking. Vehicle asks year, make, model, VIN one per message,
+  accepts more than was asked, and never re-asks an answered question.
+  Date of birth is checked by comparing years (no date tool).
+- **Write checks.** Drivers and Vehicle write only after a
+  `CUSTOMER_REPLY` that holds the customer's own yes to the read-back;
+  "The customer confirmed..." or an echo of their own question is never
+  a yes. A failed confirmation email no longer reports the change as
+  failed ("We couldn't send the confirmation email right now.").
+- **Orchestrator relay.** A customer answer that gives more or less
+  than was asked is still forwarded word for word as `CUSTOMER_REPLY`;
+  a sub-agent's own message is never sent back to a sub-agent.
+
+Known issues in version 26 (also in version 25, at the same or a
+higher rate):
+- In about 2% of turns after a sub-agent question, the Orchestrator
+  answers or bounces the question instead of asking the customer. 14 of
+  15 such turns in testing were in vehicle flows, mostly when the
+  question looked already answered. Cause: the platform blocks appended
+  after our prompt ("never ask for information already available").
+- Once in 8 test runs the Drivers Agent asked the license question in
+  the same message as another line and inserted on the reply, before
+  the read-back.
+
 Version 25 is version 24 plus one reply format between the sub-agents
 and the Orchestrator (see "Sub-agent hand-off (as built)"). Version 24
 rebuilt the Orchestrator (routing first, decisions by who sent the last
@@ -469,6 +508,21 @@ pre-escalation pattern.
   blocks it appends after the conversation win conflicts; work with
   them (e.g. the ASK_CUSTOMER envelope addresses the Coordinator, as
   the wrapper requires) instead of overriding them in prose.
+- **Put each condition at the step that uses it.** GPT-4.1-mini skips
+  general rules at the top of a section ("never ask for a field you
+  already have") but follows a condition written into the step itself
+  ("b. Only if d_lname is still missing, ask ..."). Same for write
+  guards: a check written at the INSERT step works, a rule elsewhere
+  does not (v26).
+- **The Orchestrator's first forward sets the pattern.** If its first
+  message to a sub-agent is `CUSTOMER_REPLY: "..."`, it keeps that form
+  for the whole conversation; if it paraphrases once, it copies its own
+  paraphrase from then on (25 test runs, v26).
+- **Ask one thing per message.** A question with several parts invites
+  partial answers, which the Orchestrator then fills in itself.
+- **Measure before patching.** Several v26 rounds fixed one relay
+  failure and caused another. Classify every affected turn across all
+  runs (rate, agent, trigger) before changing the Orchestrator.
 
 ### Channel scope
 
@@ -476,7 +530,7 @@ Only chat is wired up at present (`conversation_settings.enabled = false`).
 All voice-specific guidance in this document (DTMF, silence-fillers,
 spelling phonetically) is target-state.
 
-Session settings in version 25: inactivity timeout 900 s (default and
+Session settings in version 26 (unchanged since 25): inactivity timeout 900 s (default and
 chat), 50 s (voice); the Orchestrator is notified on timeout and on
 hang-up, and hang-up data is compiled and shared. The Orchestrator
 instruction does not yet handle those notifications.

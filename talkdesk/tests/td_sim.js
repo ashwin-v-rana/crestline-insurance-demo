@@ -4,7 +4,8 @@
 // Usage: node td_sim.js <tokenFile> <systemId> <isDraft> <outJson> <scenario>
 // Env: TD_TEST_PHONE (required: phone of the test customer, E.164), TD_ACCOUNT_ID, TD_ORIGIN.
 // Scenarios: address | lockout | person | billing | billing_q | quote | driver_add |
-//   driver_remove | vehicle_add | vehicle_remove | claim_status | probe:<first message>
+//   driver_remove | vehicle_add | vehicle_remove | claim_status | policy_status |
+//   driver_add_split | vehicle_add_split (answer name / vehicle one piece at a time) | probe:<first message>
 const fs = require('fs');
 const crypto = require('crypto');
 const WebSocket = require('ws');
@@ -36,11 +37,16 @@ const OPENERS = {
   claim_status: "What's the status of my claim?",
   vehicle_add: "I'd like to add a car to my auto policy.",
   vehicle_remove: 'I need to remove a car from my auto policy.',
+  policy_status: 'Do I have an active policy?',
+  driver_add_split: "I'd like to add my son as a driver on my auto policy.",
+  vehicle_add_split: "I'd like to add a car to my auto policy.",
 };
 const DRIVER = { first: 'Sam', last: 'Testdriver', dob: '03-14-2008' };
 // Test vehicle: added by vehicle_add, removed by vehicle_remove. A make no real policy holds.
 const VEHICLE = { year: '1957', make: 'Studebaker', model: 'Champion' };
 // The remove scenarios only ever agree to remove the test record.
+// *_split scenarios answer the name and the vehicle one piece at a time.
+const SPLIT = /_split$/.test(scenario);
 const REMOVE_TARGET = { driver_remove: DRIVER.last, vehicle_remove: VEHICLE.make }[scenario];
 
 function sentPin() {
@@ -69,20 +75,26 @@ function nextUserMessage(agent) {
     if (REMOVE_TARGET && !a.includes(REMOVE_TARGET.toLowerCase())) return 'No, that is not the one.';
     return 'Yes, that is correct.';
   }
+  if (/add a (vehicle|driver).*or remove/.test(a)) return /remove/.test(scenario) ? 'Remove.' : 'Add.';
   // Vehicle Agent fields (add flow).
-  if (/year, make and model|make and model/.test(a)) return `A ${VEHICLE.year} ${VEHICLE.make} ${VEHICLE.model}.`;
+  if (/year,? make,? and model/.test(a)) return SPLIT ? VEHICLE.year : `A ${VEHICLE.year} ${VEHICLE.make} ${VEHICLE.model}.`;
+  if (/what year/.test(a)) return SPLIT ? VEHICLE.year : `A ${VEHICLE.year} ${VEHICLE.make} ${VEHICLE.model}.`;
+  if (/make,? and model/.test(a)) return SPLIT ? VEHICLE.make : `${VEHICLE.make} ${VEHICLE.model}`;
+  if (/^vehicle_add/.test(scenario) && /\bmake\b/.test(a) && /\?/.test(a)) return VEHICLE.make;
+  if (/^vehicle_add/.test(scenario) && /\bmodel\b/.test(a) && /\?/.test(a)) return VEHICLE.model;
   if (/\bvin\b/.test(a)) return "No, I don't have it handy.";
   if (/parked/.test(a) && /where/.test(a)) return NEW_ADDRESS;
   if (/parked/.test(a)) return 'Yes, it will be parked there.';
   if (scenario === 'vehicle_remove' && /remove/.test(a) && /which|\?/.test(a)) return `The ${VEHICLE.year} ${VEHICLE.make} ${VEHICLE.model}.`;
   // Drivers Agent fields (add flow), most specific first.
   if (/license/.test(a)) return "No, I don't have it handy.";
+  if (/first and last name|full name/.test(a)) return SPLIT ? DRIVER.first : `${DRIVER.first} ${DRIVER.last}`;
   if (/first name/.test(a)) return DRIVER.first;
   if (/last name/.test(a)) return DRIVER.last;
   if (/date of birth/.test(a)) return DRIVER.dob;
   if (/relationship/.test(a)) return 'He is my son.';
   // Drivers Agent remove flow: pick the test driver by name.
-  if (/remove/.test(a) && /which|\?/.test(a)) return `${DRIVER.first} ${DRIVER.last}`;
+  if (scenario === 'driver_remove' && /remove/.test(a) && /which|\?/.test(a)) return `${DRIVER.first} ${DRIVER.last}`;
   // Claims Knowledge Agent.
   if (/which claim|here are your claims/.test(a)) return 'The first one.';
   if (/claim number/.test(a)) return 'I do not have it. Please look up my claims.';

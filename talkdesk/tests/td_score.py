@@ -106,13 +106,16 @@ def score(d):
         team = transfer_team(recs)
         ok = escalated and bool(team and re.search(ESCALATE_TEAM[sc], team, re.I))
         why = f"escalate={escalated} team={team}; customer heard: {last[:70]!r}"
-    elif sc == 'driver_add':
+    elif sc == 'policy_status':
+        ok = agent_said(recs, 'Policy Agent', r'policies on your account|one policy with us|don.t see any policies')
+        why = 'policies listed' if ok else 'policies NOT listed'
+    elif sc in ('driver_add', 'driver_add_split'):
         ok = agent_said(recs, 'Drivers Agent', r'Added .*Testdriver')
         why = 'driver added' if ok else 'driver NOT added'
     elif sc == 'driver_remove':
         ok = agent_said(recs, 'Drivers Agent', r'Removed .*Testdriver')
         why = 'driver removed' if ok else 'driver NOT removed'
-    elif sc == 'vehicle_add':
+    elif sc in ('vehicle_add', 'vehicle_add_split'):
         ok = agent_said(recs, 'Vehicle Agent', r'added .*Studebaker')
         why = 'vehicle added' if ok else 'vehicle NOT added'
     elif sc == 'vehicle_remove':
