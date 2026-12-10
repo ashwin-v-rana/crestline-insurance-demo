@@ -21,6 +21,7 @@ The migrations in `supabase/migrations/` are plain SQL. **Apply each one in file
    - `20260426020000_demo_schema.sql` — the 10 demo tables (customers, policies, vehicles, drivers, claims, billing_accounts, payment_methods, payments, quotes, auth_events) plus their RLS policies
    - `20261209000000_agents_preferred_language.sql` — adds each agent's UI language (`en` / `es`) for the CSR Workbench profile page
    - `20261210000000_remove_public_access.sql` — removes all public (anon key) access; the app reads data only through its own server. Afterwards run `npm run check:public-access` — every table should show "blocked".
+   - `20261211000000_multi_tenant.sql` — multi-tenancy: adds `tenants` (your data becomes the default tenant, `crestline`), `tenant_id` on agents and every customer table, tenant-aware foreign keys, and per-tenant phone uniqueness. Admins that exist when it runs become **platform admins** (can switch between tenants). Add partners afterwards with `npm run tenant:create` / `npm run tenant:seed-demo` in the core repo.
 4. Paste each file's contents into the editor and click **Run**
 
 ## Seed demo data
@@ -83,6 +84,7 @@ supabase/
     20260426020000_demo_schema.sql
     20261209000000_agents_preferred_language.sql
     20261210000000_remove_public_access.sql
+    20261211000000_multi_tenant.sql
   seed.sql                   # demo customer/policy/claim/etc. data (apply once after migrations)
 seed/                        # TypeScript seed scripts (currently: agents)
   agents.ts
