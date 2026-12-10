@@ -19,6 +19,7 @@ The migrations in `supabase/migrations/` are plain SQL. **Apply each one in file
    - `20260426000000_agents.sql` — agents table for CSR auth
    - `20260426010000_agents_must_change_password.sql` — adds the force-password-change flag
    - `20260426020000_demo_schema.sql` — the 10 demo tables (customers, policies, vehicles, drivers, claims, billing_accounts, payment_methods, payments, quotes, auth_events) plus their RLS policies
+   - `20261209000000_agents_preferred_language.sql` — adds each agent's UI language (`en` / `es`) for the CSR Workbench profile page
 4. Paste each file's contents into the editor and click **Run**
 
 ## Seed demo data
@@ -79,6 +80,7 @@ supabase/
     20260426000000_agents.sql
     20260426010000_agents_must_change_password.sql
     20260426020000_demo_schema.sql
+    20261209000000_agents_preferred_language.sql
   seed.sql                   # demo customer/policy/claim/etc. data (apply once after migrations)
 seed/                        # TypeScript seed scripts (currently: agents)
   agents.ts
