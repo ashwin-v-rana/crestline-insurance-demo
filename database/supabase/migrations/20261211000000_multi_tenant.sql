@@ -68,6 +68,11 @@ begin
   return new;
 end $$;
 
+-- Functions are executable by PUBLIC by default; keep these off the public API.
+revoke execute on function public.default_tenant_id() from public, anon, authenticated;
+revoke execute on function public.tenant_fill() from public, anon, authenticated;
+grant execute on function public.default_tenant_id() to service_role;
+
 -- ---------------------------------------------------------------------------
 -- 2. agents
 -- ---------------------------------------------------------------------------
