@@ -135,9 +135,10 @@ order. Detailed steps live in each subdir's README.
    - Re-bind connection IDs and capture endpoint UUIDs as you go.
 4. **(Optional) Deploy the CSR Workbench** —
    [`Crestline_partner_core`](https://github.com/ashishaidemos022/Crestline_partner_core)
-   - Set the four required Vercel env vars
-     (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
-     `SUPABASE_SERVICE_ROLE_KEY`, `JWT_SECRET`).
+   - Set the three required Vercel env vars
+     (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `JWT_SECRET`).
+     The browser never talks to Supabase; all data goes through the
+     app's own logged-in API routes, so no Supabase key is public.
    - Deploy. Log in as `admin@crestline.com` (change password on
      first login), then use the **Agents** page to manage accounts.
      Or log in with any demo CSR account to verify the workbench.

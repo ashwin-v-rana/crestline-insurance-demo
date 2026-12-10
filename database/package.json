@@ -3,7 +3,8 @@
   "private": true,
   "version": "0.0.0",
   "scripts": {
-    "seed:agents": "tsx seed/agents.ts"
+    "seed:agents": "tsx seed/agents.ts",
+    "check:public-access": "tsx seed/check-public-access.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.104.0",
