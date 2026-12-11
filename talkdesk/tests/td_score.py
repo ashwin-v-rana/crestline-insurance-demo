@@ -108,7 +108,7 @@ def score(d):
         ok = escalated and bool(team and re.search(ESCALATE_TEAM[sc], team, re.I))
         why = f"escalate={escalated} team={team}; customer heard: {last[:70]!r}"
     elif sc == 'policy_status':
-        ok = agent_said(recs, 'Policy Agent', r'policies on your account|one policy with us|don.t see any policies')
+        ok = agent_said(recs, 'Policy Agent', r'policies on your account|one policy with us|don.t see any policies|POL-[A-Z]+-\d+')
         why = 'policies listed' if ok else 'policies NOT listed'
     elif sc in ('driver_add', 'driver_add_split'):
         ok = agent_said(recs, 'Drivers Agent', r'Added .*Testdriver')

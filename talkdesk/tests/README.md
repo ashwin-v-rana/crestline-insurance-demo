@@ -85,7 +85,7 @@ One scenario: `node td_sim.js .tok <systemId> <true|false> out.json <scenario>`.
 | `policy_status` | do I have an active policy | Policy Agent lists the customer's policies (read only) |
 | `driver_add_split` | add my son as a driver; gives first and last name in separate replies | driver added |
 | `vehicle_add_split` | add a car; gives year, then make, then model separately | vehicle added |
-| `claim_file` | a rock cracked the windshield yesterday; answers safety, vehicle (first listed), date, type, place, description, no police report | Claims Agent reports `Filed claim CLM-######`. Creates a real claim (description contains "Automated test claim"): delete it after the run |
+| `claim_file` | a rock cracked the windshield yesterday; answers safety, vehicle (first listed), date, type, place, description, no police report | Claims Agent reports `Filed claim CLM-######`. Creates a real claim on the test customer: delete it after the run (match loss_location "Main Street in Plano, Texas"; the agent may drop the "Automated test claim" marker from the description) |
 
 Every run also fails on these Orchestrator faults:
 `answered_for_customer` (a sub-agent question answered without the customer),
