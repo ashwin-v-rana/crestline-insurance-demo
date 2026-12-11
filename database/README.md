@@ -22,6 +22,7 @@ The migrations in `supabase/migrations/` are plain SQL. **Apply each one in file
    - `20261209000000_agents_preferred_language.sql` — adds each agent's UI language (`en` / `es`) for the CSR Workbench profile page
    - `20261210000000_remove_public_access.sql` — removes all public (anon key) access; the app reads data only through its own server. Afterwards run `npm run check:public-access` — every table should show "blocked".
    - `20261211000000_multi_tenant.sql` — multi-tenancy: adds `tenants` (your data becomes the default tenant, `crestline`), `tenant_id` on agents and every customer table, tenant-aware foreign keys, and per-tenant phone uniqueness. Admins that exist when it runs become **platform admins** (can switch between tenants). Add partners afterwards with `npm run tenant:create` / `npm run tenant:seed-demo` in the core repo.
+   - `20261213000000_tenant_api_keys.sql` — per-tenant API keys for the core app's MCP endpoint (`/api/mcp`), so a partner's own AI agent can read its tenant's data without a Supabase key. Stores only key hashes; server-only. Create keys with `npm run mcp:key-create` in the core repo.
 4. Paste each file's contents into the editor and click **Run**
 
 ## Seed demo data
