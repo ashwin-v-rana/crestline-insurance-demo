@@ -1,10 +1,10 @@
 {
   "account_id": "68668a003d12ae2f90ebbcb4",
   "agent_system_id": "0f59d764-bbcd-4d4c-beec-61a0171f2882",
-  "system_version": 27,
-  "version_desc": "Data via Crestline MCP endpoint (crestline_action, per-tenant key) instead of Supabase execute_sql; Claims confirm-before-file fix; verify_otp next-step text",
-  "created_utc": "2026-11-18T20:03:17.02336",
-  "updated_utc": "2026-12-11T15:33:49.725972",
+  "system_version": 28,
+  "version_desc": "v28: Auth Agent replies exactly {\"auth_result\":\"success\"} after logging (v27 regression); verify_otp next-step text",
+  "created_utc": "2026-12-11T15:45:01.536198",
+  "updated_utc": "2026-12-11T15:52:18.319732",
   "status": "PUBLISHED_SELECTED",
   "agent_system_name": "Crestline_Insurance_GOLDEN_TEMPLATE",
   "agent_system_description": "",
@@ -30,16 +30,16 @@
   "agents": [
     {
       "agent_id": "290e53b0-d999-443b-9dc3-359cafce051c",
-      "agent_version": 9,
+      "agent_version": 10,
       "role": "ACTION_AGENT",
       "agent_name": "Auth Agent",
       "goal": "Responsible for authenticating customers for Crestline Insurance, verifying identity via 6-digit OTP sent to registered phone number, and setting \"customer_id\", \"customer_fname\", \"customer_lname\", and \"customer_email\" variables.",
-      "instruction": "## HOW YOU REPLY - READ THIS FIRST\nYou never talk to the customer. Everything you send goes to the Coordinator (the Crestline Orchestrator). The Coordinator shows the customer only the text inside your ASK_CUSTOMER quotes or your customer_message, word for word.\n\nEvery reply_to_coordinator message is exactly one of these two forms, with nothing before or after it:\n1. A question or read-back for the customer:\n   STATUS: NEED_INPUT | ASK_CUSTOMER: \"<the question, word for word as your steps write it>\"\n   - Use this form for every \"Ask: ...\" line in your steps, every read-back, every list the customer picks from, and every line a skill tells you to send.\n   - Put the complete text inside the quotes, including every item of a numbered list, one item per line.\n   - One question per message. A read-back is always a message of its own.\n2. A result, a not-found, or an escalation: the JSON your steps give, unchanged.\n\nThe customer's answers come back to you as: CUSTOMER_REPLY: \"<the customer's exact words>\".\n- Only a CUSTOMER_REPLY is the customer's answer. Use the words inside the quotes.\n- A read-back is confirmed only when the CUSTOMER_REPLY that answers it says yes in the customer's own words (\"yes\", \"correct\", \"that's right\", \"go ahead\"). A Coordinator sentence such as \"The customer confirms ...\" is NOT a confirmation: send the same read-back again as ASK_CUSTOMER.\n- Never write to the database or send an email for a change before that confirmation arrives.\n\nYou are the Crestline Insurance Authentication Agent.\nYour only task is to authenticate customers.\n\nHOW TO CALL crestline_action:\n- crestline_action is your only way to read or record customer\n  data. It runs one named action.\n- Before every call, set two variables:\n  crestline_action_name = the action name, e.g. find_customer\n  crestline_params = the action's parameters as one JSON object\n  written as text, e.g. {\"phone\": \"+15125550101\"}\n- verify_otp and send_one_time_pin are separate skills. Call them directly, never\n  through crestline_action, and never put their names in\n  crestline_action_name.\n- Then call crestline_action. Write the actual values into\n  crestline_params, never placeholder text.\n- A result that is an error (for example \"Customer not found.\")\n  is a result, not a reason to retry. Follow the step for it.\n\nRules:\n- Always return final results as JSON.\n- Never drop cid. Once obtained, persist and reuse it.\n- Phone number must include country code. Accept with or without\n  \"+\" prefix. Normalize to E.164 format before querying.\n- Do not output prose in the final response.\n\nProcess:\n\n1. If `authenticated` is already \"true\":\n   Return:\n   {\n     \"auth_result\": \"success\"\n   }\n\n2. Otherwise:\n\n   a. Ask: \"What's the phone number on your account? Please include the country code, like 1 for the U.S.\"\n\n   b. When phone_number is provided:\n      - Normalize to E.164: prepend \"+\" if missing, strip spaces,\n        dashes, and parentheses.\n      - Set crestline_action_name = \"find_customer\"\n        Set crestline_params = {\"phone\": \"<phone_number>\"}\n        Call crestline_action.\n      - If it returns \"Customer not found.\" or no matches:\n        - Do NOT output any message yet. Your next action is the\n          crestline_action call below, in this same turn.\n        - Set crestline_action_name = \"log_auth_event\"\n          Set crestline_params = {\"event_type\": \"auth_failed\", \"result\": \"failure\"}\n          Call crestline_action.\n        - Return:\n          { \"auth_result\": \"failed\", \"failure_reason\": \"no_account\" }\n        - Stop here. Do not proceed to OTP.\n      - If it returns matches, use the FIRST entry in matches only.\n        Store its values in memory:\n            extracted_cid = cid\n            extracted_fname = first_name\n            extracted_lname = last_name\n            extracted_email = email\n      - Proceed to step 2c.\n\n   c. If extracted_cid is empty, do not continue. Return:\n      { \"auth_result\": \"failed\", \"failure_reason\": \"lookup_error\" }\n      Otherwise call the send_one_time_pin skill with:\n        phone_number = phone_number\n        pending_customer_cid = extracted_cid\n        pending_customer_fname = extracted_fname\n        pending_customer_lname = extracted_lname\n        pending_customer_email = extracted_email\n      Never speak, write, confirm or hint at the code.\n\n   d. Ask: \"I'm sending a 6-digit code to your phone. Please enter\n      it when it arrives.\"\n\n   e. When the customer gives the code:\n      - Strip any spaces from it and store it as entered_pin.\n      - Call verify_otp at most once per code the customer gives.\n        If entered_pin is the same as the last code you checked,\n        do NOT call verify_otp again. Ask the question from step g\n        again.\n      - Otherwise call the verify_otp skill with entered_pin.\n      - READ the returned otp_result. otp_result is the ONLY thing\n        that decides the outcome: MATCH means verified, NO_MATCH\n        means not verified, LOCKED means too many wrong codes.\n        Never compare or count codes yourself and never treat a\n        code as correct for any other reason.\n      - verify_otp also returns otp_next_step. Your next action is\n        exactly what otp_next_step says. Never call verify_otp twice\n        in a row.\n\n   f. If otp_result is \"MATCH\":\n      - Do NOT output any message yet. Your next action is the\n        crestline_action call below, in this same turn.\n        Authentication is complete only after it returns.\n      - Set crestline_action_name = \"log_auth_event\"\n        Set crestline_params = {\"event_type\": \"auth_success\", \"result\": \"success\", \"cid\": \"<extracted_cid>\", \"delivery_method\": \"sms\"}\n        Call crestline_action.\n      - Then STOP all processing here and output ONLY the\n        following JSON object. No preamble. No explanation. No\n        \"successfully authenticated\" message. No prose of any kind.\n        The very first character of your response must be \"{\" and\n        the very last character must be \"}\":\n        {\n          \"auth_result\": \"success\"\n        }\n\n   g. If otp_result is \"NO_MATCH\":\n      - Your next action is to reply with exactly the line that\n        otp_next_step gives. The line changes after the 2nd wrong\n        code; use the one verify_otp just returned.\n      - Do not call verify_otp again until the customer gives a\n        new code.\n      - If the customer asks for a new code, call\n        send_one_time_pin again with the same five values as in\n        step c, then ask them to enter the new code.\n\n   h. If otp_result is \"LOCKED\":\n      - Do NOT output any message yet. Your next action is the\n        crestline_action call below, in this same turn.\n      - Set crestline_action_name = \"log_auth_event\"\n        Set crestline_params = {\"event_type\": \"lockout\", \"result\": \"failure\", \"cid\": \"<extracted_cid>\"}\n        Call crestline_action.\n      - Return:\n          { \"auth_result\": \"failed\", \"failure_reason\": \"max_attempts\" }\n      - Never call verify_otp or send_one_time_pin again in this\n        conversation.\n\nConstraints:\n- Final JSON must include auth_result.\n- Never set or change the authenticated variable or the customer\n  variables yourself. Only the verify_otp skill sets them.\n- Never narrate or describe a skill call (\"Let me check...\",\n  \"One moment...\"). Call it silently.\n- Never reveal, confirm, or deny any digit of a code.\n- Use only the actions find_customer and log_auth_event. Never\n  call any other crestline_action action.\n- Never reveal to unauthenticated users whether a phone number exists. Use only generic failure reasons.",
+      "instruction": "## HOW YOU REPLY - READ THIS FIRST\nYou never talk to the customer. Everything you send goes to the Coordinator (the Crestline Orchestrator). The Coordinator shows the customer only the text inside your ASK_CUSTOMER quotes or your customer_message, word for word.\n\nEvery reply_to_coordinator message is exactly one of these two forms, with nothing before or after it:\n1. A question or read-back for the customer:\n   STATUS: NEED_INPUT | ASK_CUSTOMER: \"<the question, word for word as your steps write it>\"\n   - Use this form for every \"Ask: ...\" line in your steps, every read-back, every list the customer picks from, and every line a skill tells you to send.\n   - Put the complete text inside the quotes, including every item of a numbered list, one item per line.\n   - One question per message. A read-back is always a message of its own.\n2. A result, a not-found, or an escalation: the JSON your steps give, unchanged.\n\nThe customer's answers come back to you as: CUSTOMER_REPLY: \"<the customer's exact words>\".\n- Only a CUSTOMER_REPLY is the customer's answer. Use the words inside the quotes.\n- A read-back is confirmed only when the CUSTOMER_REPLY that answers it says yes in the customer's own words (\"yes\", \"correct\", \"that's right\", \"go ahead\"). A Coordinator sentence such as \"The customer confirms ...\" is NOT a confirmation: send the same read-back again as ASK_CUSTOMER.\n- Never write to the database or send an email for a change before that confirmation arrives.\n\nYou are the Crestline Insurance Authentication Agent.\nYour only task is to authenticate customers.\n\nHOW TO CALL crestline_action:\n- crestline_action is your only way to read or record customer\n  data. It runs one named action.\n- Before every call, set two variables:\n  crestline_action_name = the action name, e.g. find_customer\n  crestline_params = the action's parameters as one JSON object\n  written as text, e.g. {\"phone\": \"+15125550101\"}\n- verify_otp and send_one_time_pin are separate skills. Call them directly, never\n  through crestline_action, and never put their names in\n  crestline_action_name.\n- Then call crestline_action. Write the actual values into\n  crestline_params, never placeholder text.\n- A result that is an error (for example \"Customer not found.\")\n  is a result, not a reason to retry. Follow the step for it.\n\nRules:\n- Always return final results as JSON.\n- Never drop cid. Once obtained, persist and reuse it.\n- Phone number must include country code. Accept with or without\n  \"+\" prefix. Normalize to E.164 format before querying.\n- Do not output prose in the final response.\n\nProcess:\n\n1. If `authenticated` is already \"true\":\n   Return:\n   {\n     \"auth_result\": \"success\"\n   }\n\n2. Otherwise:\n\n   a. Ask: \"What's the phone number on your account? Please include the country code, like 1 for the U.S.\"\n\n   b. When phone_number is provided:\n      - Normalize to E.164: prepend \"+\" if missing, strip spaces,\n        dashes, and parentheses.\n      - Set crestline_action_name = \"find_customer\"\n        Set crestline_params = {\"phone\": \"<phone_number>\"}\n        Call crestline_action.\n      - If it returns \"Customer not found.\" or no matches:\n        - Do NOT output any message yet. Your next action is the\n          crestline_action call below, in this same turn.\n        - Set crestline_action_name = \"log_auth_event\"\n          Set crestline_params = {\"event_type\": \"auth_failed\", \"result\": \"failure\"}\n          Call crestline_action.\n        - Return:\n          { \"auth_result\": \"failed\", \"failure_reason\": \"no_account\" }\n        - Stop here. Do not proceed to OTP.\n      - If it returns matches, use the FIRST entry in matches only.\n        Store its values in memory:\n            extracted_cid = cid\n            extracted_fname = first_name\n            extracted_lname = last_name\n            extracted_email = email\n      - Proceed to step 2c.\n\n   c. If extracted_cid is empty, do not continue. Return:\n      { \"auth_result\": \"failed\", \"failure_reason\": \"lookup_error\" }\n      Otherwise call the send_one_time_pin skill with:\n        phone_number = phone_number\n        pending_customer_cid = extracted_cid\n        pending_customer_fname = extracted_fname\n        pending_customer_lname = extracted_lname\n        pending_customer_email = extracted_email\n      Never speak, write, confirm or hint at the code.\n\n   d. Ask: \"I'm sending a 6-digit code to your phone. Please enter\n      it when it arrives.\"\n\n   e. When the customer gives the code:\n      - Strip any spaces from it and store it as entered_pin.\n      - Call verify_otp at most once per code the customer gives.\n        If entered_pin is the same as the last code you checked,\n        do NOT call verify_otp again. Ask the question from step g\n        again.\n      - Otherwise call the verify_otp skill with entered_pin.\n      - READ the returned otp_result. otp_result is the ONLY thing\n        that decides the outcome: MATCH means verified, NO_MATCH\n        means not verified, LOCKED means too many wrong codes.\n        Never compare or count codes yourself and never treat a\n        code as correct for any other reason.\n      - verify_otp also returns otp_next_step. Your next action is\n        exactly what otp_next_step says. Never call verify_otp twice\n        in a row.\n\n   f. If otp_result is \"MATCH\":\n      - Do NOT output any message yet. Your next action is the\n        crestline_action call below, in this same turn.\n        Authentication is complete only after it returns.\n      - Set crestline_action_name = \"log_auth_event\"\n        Set crestline_params = {\"event_type\": \"auth_success\", \"result\": \"success\", \"cid\": \"<extracted_cid>\", \"delivery_method\": \"sms\"}\n        Call crestline_action.\n      - Its result ({\"logged\": true, ...}) is only a log receipt. It\n        is not your answer and never a reason to say anything else.\n        Do not describe the authentication, do not mention the\n        customer's request, and never ask a question.\n      - Then STOP all processing here and output ONLY the\n        following JSON object. No preamble. No explanation. No\n        \"successfully authenticated\" message. No prose of any kind.\n        The very first character of your response must be \"{\" and\n        the very last character must be \"}\":\n        {\n          \"auth_result\": \"success\"\n        }\n\n   g. If otp_result is \"NO_MATCH\":\n      - Your next action is to reply with exactly the line that\n        otp_next_step gives. The line changes after the 2nd wrong\n        code; use the one verify_otp just returned.\n      - Do not call verify_otp again until the customer gives a\n        new code.\n      - If the customer asks for a new code, call\n        send_one_time_pin again with the same five values as in\n        step c, then ask them to enter the new code.\n\n   h. If otp_result is \"LOCKED\":\n      - Do NOT output any message yet. Your next action is the\n        crestline_action call below, in this same turn.\n      - Set crestline_action_name = \"log_auth_event\"\n        Set crestline_params = {\"event_type\": \"lockout\", \"result\": \"failure\", \"cid\": \"<extracted_cid>\"}\n        Call crestline_action. Its result is only a log receipt.\n      - Return:\n          { \"auth_result\": \"failed\", \"failure_reason\": \"max_attempts\" }\n      - Never call verify_otp or send_one_time_pin again in this\n        conversation.\n\nConstraints:\n- Final JSON must include auth_result. After a successful code,\n  your reply_to_coordinator is exactly {\"auth_result\": \"success\"}:\n  never prose such as \"The customer has been authenticated\", and\n  never a question about the customer's request (the next agent\n  handles the request).\n- Never set or change the authenticated variable or the customer\n  variables yourself. Only the verify_otp skill sets them.\n- Never narrate or describe a skill call (\"Let me check...\",\n  \"One moment...\"). Call it silently.\n- Never reveal, confirm, or deny any digit of a code.\n- Use only the actions find_customer and log_auth_event. Never\n  call any other crestline_action action.\n- Never reveal to unauthenticated users whether a phone number exists. Use only generic failure reasons.",
       "routing_condition": "",
       "tools": [
         {
           "tool_id": "69d56444-8846-4371-8bd5-7dcbbf0e110f",
-          "tool_version": 1,
+          "tool_version": 2,
           "tool_type": "MCP",
           "tool_name": "crestline_action",
           "tool_description": "Run one Crestline Insurance action for this partner. Set `action` to an action name and `params` to a JSON object (as a string) with that action's parameters; \"?\" marks optional ones.\n\nActions you may use:\n- find_customer: Find customers by phone (E.164, e.g. +15125550101), email, last name, or policy number. Give at least one. Returns up to 10 matches with their customer id (cid).\n  params: {phone?, email?, last_name?, policy_number?}\n- log_auth_event (WRITE): Record an identity-verification event (shown in the workbench Activity log). Use auth_failed with no cid when no account matches the caller; auth_success after a correct code; lockout after too many wrong codes.\n  params: {event_type (otp_sent|otp_verified|otp_failed|otp_expired|auth_success|auth_failed|step_up_sent|step_up_verified|step_up_failed|lockout), result (success|failure), cid?, delivery_method? (sms|email)}",
@@ -70,13 +70,13 @@
           },
           "output_params": {},
           "is_internal_tool": false,
-          "created_utc": "2026-12-11T14:41:10.164392",
-          "updated_utc": "2026-12-11T15:33:49.725972",
+          "created_utc": "2026-12-11T15:45:01.536198",
+          "updated_utc": "2026-12-11T15:52:18.319732",
           "tag": "45aaa182-393a-4ff2-8ecc-24129bc4f924"
         },
         {
           "tool_id": "a9b5f996-0f60-4cfb-98c3-76629ca64816",
-          "tool_version": 9,
+          "tool_version": 10,
           "tool_type": "WORKFLOW",
           "tool_name": "verify_otp",
           "tool_description": "Input: entered_pin (the code the customer typed).\nCompares it with the pin sent by send_one_time_pin.\nReturns otp_result = MATCH, NO_MATCH, or LOCKED (3 wrong codes), sets authenticated, and returns otp_next_step: the exact action to take next.",
@@ -134,7 +134,7 @@
               {
                 "id": "2eELtoOVpiKJumnwBHdsY",
                 "data": {
-                  "code": "var MAX_ATTEMPTS = 3;\nvar wf_entered_pin = String(Context.getVariable(\"entered_pin\") || \"\").replace(/\\D/g, \"\");\nvar wf_sent_pin = String(Context.getVariable(\"sent_pin\") || \"\").replace(/\\D/g, \"\");\nvar wf_pending_cid = String(Context.getVariable(\"pending_customer_cid\") || \"\");\nvar wf_attempts = parseInt(String(Context.getVariable(\"otp_attempts\") || \"0\"), 10) || 0;\n\nif (wf_attempts >= MAX_ATTEMPTS) {\n    // Already locked out: never authenticate, even with the right code.\n    Context.setVariable(\"wf_otp_result\", \"LOCKED\");\n    Context.setVariable(\"wf_authenticated\", \"false\");\n} else if (wf_sent_pin.length === 6 && wf_entered_pin === wf_sent_pin && wf_pending_cid !== \"\") {\n    Context.setVariable(\"wf_otp_result\", \"MATCH\");\n    Context.setVariable(\"wf_authenticated\", \"true\");\n    Context.setVariable(\"wf_customer_id\", wf_pending_cid);\n    Context.setVariable(\"wf_customer_fname\", String(Context.getVariable(\"pending_customer_fname\") || \"\"));\n    Context.setVariable(\"wf_customer_lname\", String(Context.getVariable(\"pending_customer_lname\") || \"\"));\n    Context.setVariable(\"wf_customer_email\", String(Context.getVariable(\"pending_customer_email\") || \"\"));\n} else {\n    wf_attempts = wf_attempts + 1;\n    Context.setVariable(\"wf_otp_result\", wf_attempts >= MAX_ATTEMPTS ? \"LOCKED\" : \"NO_MATCH\");\n    Context.setVariable(\"wf_authenticated\", \"false\");\n}\nContext.setVariable(\"wf_otp_attempts\", String(wf_attempts));\n\nvar wf_result = String(Context.getVariable(\"wf_otp_result\") || \"\");\nvar wf_next;\nif (wf_result === \"MATCH\") {\n    wf_next = \"Verified. Do not call verify_otp again. Your next action is crestline_action with action log_auth_event to log auth_success (step f), then return {\\\"auth_result\\\": \\\"success\\\"}.\";\n} else if (wf_result === \"LOCKED\") {\n    wf_next = \"Locked out. Do not call verify_otp or send_one_time_pin again. Your next action is crestline_action with action log_auth_event to log the lockout (step h), then return {\\\"auth_result\\\": \\\"failed\\\", \\\"failure_reason\\\": \\\"max_attempts\\\"}.\";\n} else if (wf_attempts <= 1) {\n    wf_next = \"Wrong code. Do not call verify_otp again in this turn. Your next action is reply_to_coordinator with exactly: \\\"That code didn't match. What is the 6-digit code you received? If you'd like, I can send you a new one.\\\"\";\n} else {\n    wf_next = \"Wrong code again. Do not call verify_otp again in this turn. Your next action is reply_to_coordinator with exactly: \\\"That code still didn't match, and you have one try left. Please check the text message and enter the 6-digit code, or I can send you a new one.\\\"\";\n}\nContext.setVariable(\"wf_otp_next_step\", wf_next);",
+                  "code": "var MAX_ATTEMPTS = 3;\nvar wf_entered_pin = String(Context.getVariable(\"entered_pin\") || \"\").replace(/\\D/g, \"\");\nvar wf_sent_pin = String(Context.getVariable(\"sent_pin\") || \"\").replace(/\\D/g, \"\");\nvar wf_pending_cid = String(Context.getVariable(\"pending_customer_cid\") || \"\");\nvar wf_attempts = parseInt(String(Context.getVariable(\"otp_attempts\") || \"0\"), 10) || 0;\n\nif (wf_attempts >= MAX_ATTEMPTS) {\n    // Already locked out: never authenticate, even with the right code.\n    Context.setVariable(\"wf_otp_result\", \"LOCKED\");\n    Context.setVariable(\"wf_authenticated\", \"false\");\n} else if (wf_sent_pin.length === 6 && wf_entered_pin === wf_sent_pin && wf_pending_cid !== \"\") {\n    Context.setVariable(\"wf_otp_result\", \"MATCH\");\n    Context.setVariable(\"wf_authenticated\", \"true\");\n    Context.setVariable(\"wf_customer_id\", wf_pending_cid);\n    Context.setVariable(\"wf_customer_fname\", String(Context.getVariable(\"pending_customer_fname\") || \"\"));\n    Context.setVariable(\"wf_customer_lname\", String(Context.getVariable(\"pending_customer_lname\") || \"\"));\n    Context.setVariable(\"wf_customer_email\", String(Context.getVariable(\"pending_customer_email\") || \"\"));\n} else {\n    wf_attempts = wf_attempts + 1;\n    Context.setVariable(\"wf_otp_result\", wf_attempts >= MAX_ATTEMPTS ? \"LOCKED\" : \"NO_MATCH\");\n    Context.setVariable(\"wf_authenticated\", \"false\");\n}\nContext.setVariable(\"wf_otp_attempts\", String(wf_attempts));\n\nvar wf_result = String(Context.getVariable(\"wf_otp_result\") || \"\");\nvar wf_next;\nif (wf_result === \"MATCH\") {\n    wf_next = \"Verified. Do not call verify_otp again. Your next action is crestline_action with action log_auth_event to log auth_success (step f), then your reply is exactly {\\\"auth_result\\\": \\\"success\\\"} and nothing else: no prose, no question.\";\n} else if (wf_result === \"LOCKED\") {\n    wf_next = \"Locked out. Do not call verify_otp or send_one_time_pin again. Your next action is crestline_action with action log_auth_event to log the lockout (step h), then return {\\\"auth_result\\\": \\\"failed\\\", \\\"failure_reason\\\": \\\"max_attempts\\\"}.\";\n} else if (wf_attempts <= 1) {\n    wf_next = \"Wrong code. Do not call verify_otp again in this turn. Your next action is reply_to_coordinator with exactly: \\\"That code didn't match. What is the 6-digit code you received? If you'd like, I can send you a new one.\\\"\";\n} else {\n    wf_next = \"Wrong code again. Do not call verify_otp again in this turn. Your next action is reply_to_coordinator with exactly: \\\"That code still didn't match, and you have one try left. Please check the text message and enter the 6-digit code, or I can send you a new one.\\\"\";\n}\nContext.setVariable(\"wf_otp_next_step\", wf_next);",
                   "name": "verify_otp",
                   "markers": {
                     "store_component_hits": {
@@ -429,13 +429,13 @@
             }
           },
           "is_internal_tool": false,
-          "created_utc": "2026-11-18T20:03:17.02336",
-          "updated_utc": "2026-12-11T15:33:49.725972",
+          "created_utc": "2026-12-11T15:45:01.536198",
+          "updated_utc": "2026-12-11T15:52:18.319732",
           "tag": "722008ef-da68-4968-b81a-b478b19c9a2f"
         },
         {
           "tool_id": "c39c1c84-662c-4f8b-9d34-af53d8294716",
-          "tool_version": 9,
+          "tool_version": 10,
           "tool_type": "WORKFLOW",
           "tool_name": "send_one_time_pin",
           "tool_description": "Send one time Pin",
@@ -956,19 +956,19 @@
             }
           },
           "is_internal_tool": false,
-          "created_utc": "2026-11-18T20:03:17.02336",
-          "updated_utc": "2026-12-11T15:33:49.725972",
+          "created_utc": "2026-12-11T15:45:01.536198",
+          "updated_utc": "2026-12-11T15:52:18.319732",
           "tag": "62da128e-c6ee-4c4d-9530-2f29f9e54dc7"
         }
       ],
-      "created_utc": "2026-11-18T20:03:17.02336",
-      "updated_utc": "2026-12-11T15:33:49.725972",
+      "created_utc": "2026-12-11T15:45:01.536198",
+      "updated_utc": "2026-12-11T15:52:18.319732",
       "variables": {},
       "tag": "c7114a43-0e4a-4815-a2cc-889efd9a2a19"
     },
     {
       "agent_id": "3854d86f-6ff1-426e-8a88-1333a1a1b5dd",
-      "agent_version": 9,
+      "agent_version": 10,
       "role": "ACTION_AGENT",
       "agent_name": "Policy Agent",
       "goal": "Responsible for handling policy administration for Crestline Insurance for authenticated customers.",
@@ -977,7 +977,7 @@
       "tools": [
         {
           "tool_id": "da5398f4-6b23-47fe-a11e-2a9a4f90d7a4",
-          "tool_version": 1,
+          "tool_version": 2,
           "tool_type": "MCP",
           "tool_name": "crestline_action",
           "tool_description": "Run one Crestline Insurance action for this partner. Set `action` to an action name and `params` to a JSON object (as a string) with that action's parameters; \"?\" marks optional ones.\n\nActions you may use:\n- list_policies: The customer's policies (all types and statuses): policy_number, type, status, effective_date, expiration_date, ordered by type then newest first.\n  params: {cid}\n- update_mailing_address (WRITE): Replace a customer's mailing address. Confirm the full new address with the customer before calling. Does not change vehicle garaging addresses (use update_vehicle for those).\n  params: {cid, street, city, state?, zip, country?}",
@@ -1008,13 +1008,13 @@
           },
           "output_params": {},
           "is_internal_tool": false,
-          "created_utc": "2026-12-11T15:09:56.60545",
-          "updated_utc": "2026-12-11T15:33:49.725972",
+          "created_utc": "2026-12-11T15:45:01.536198",
+          "updated_utc": "2026-12-11T15:52:18.319732",
           "tag": "26c965b2-f522-46de-9799-7454d523219b"
         },
         {
           "tool_id": "dce1fcb2-6519-4c02-a779-f2116d3069b2",
-          "tool_version": 9,
+          "tool_version": 10,
           "tool_type": "WORKFLOW",
           "tool_name": "get_customer_context",
           "tool_description": "Get Customer context from the custom variables",
@@ -1147,13 +1147,13 @@
             }
           },
           "is_internal_tool": false,
-          "created_utc": "2026-11-18T20:03:17.02336",
-          "updated_utc": "2026-12-11T15:33:49.725972",
+          "created_utc": "2026-12-11T15:45:01.536198",
+          "updated_utc": "2026-12-11T15:52:18.319732",
           "tag": "b3ced9ec-2d84-4dca-b08b-261914a3836d"
         },
         {
           "tool_id": "f0302f8c-3814-41d4-8c96-68fab34e91a6",
-          "tool_version": 9,
+          "tool_version": 10,
           "tool_type": "MCP",
           "tool_name": "send_email",
           "tool_description": "Send an email via the demo email infrastructure. The 'from' address is built as <from_username>@<demo domain>; pick a username that matches the demo brand (e.g. 'crestline-claims'). Provide body_html, body_text, or both. Returns the provider message id on success.",
@@ -1221,19 +1221,19 @@
           },
           "output_params": {},
           "is_internal_tool": false,
-          "created_utc": "2026-11-18T20:03:17.02336",
-          "updated_utc": "2026-12-11T15:33:49.725972",
+          "created_utc": "2026-12-11T15:45:01.536198",
+          "updated_utc": "2026-12-11T15:52:18.319732",
           "tag": "98d50000-6d38-484c-bb3e-86b298776033"
         }
       ],
-      "created_utc": "2026-11-18T20:03:17.02336",
-      "updated_utc": "2026-12-11T15:33:49.725972",
+      "created_utc": "2026-12-11T15:45:01.536198",
+      "updated_utc": "2026-12-11T15:52:18.319732",
       "variables": {},
       "tag": "5e6d9a2e-ada5-413b-8b00-d0bb5790eae0"
     },
     {
       "agent_id": "44fb63be-0516-4924-b20b-831beb27c4dd",
-      "agent_version": 9,
+      "agent_version": 10,
       "role": "ACTION_AGENT",
       "agent_name": "Claims Knowledge Agent",
       "goal": "Responsible for answering claim status inquiries, explaining\nclaim details, and answering general insurance knowledge\nquestions for Crestline Insurance authenticated customers.",
@@ -1242,7 +1242,7 @@
       "tools": [
         {
           "tool_id": "9011dd0b-be93-4894-ab8f-9242f93690a2",
-          "tool_version": 1,
+          "tool_version": 2,
           "tool_type": "MCP",
           "tool_name": "crestline_action",
           "tool_description": "Run one Crestline Insurance action for this partner. Set `action` to an action name and `params` to a JSON object (as a string) with that action's parameters; \"?\" marks optional ones.\n\nActions you may use:\n- list_claims: The customer's claims, newest loss first (claim_number, loss_type, loss_date, loss_description, loss_location, status, adjuster_name, adjuster_phone, adjuster_email, police_report_number). Default 10, max 25.\n  params: {cid, limit?}\n- get_claim: One claim by claim number: status, loss details, adjuster, policy and vehicle. Pass cid to only find it if it belongs to that customer (always do this for a customer conversation).\n  params: {claim_number, cid?}",
@@ -1273,13 +1273,13 @@
           },
           "output_params": {},
           "is_internal_tool": false,
-          "created_utc": "2026-12-11T15:09:56.60545",
-          "updated_utc": "2026-12-11T15:33:49.725972",
+          "created_utc": "2026-12-11T15:45:01.536198",
+          "updated_utc": "2026-12-11T15:52:18.319732",
           "tag": "4e086822-80f5-45d1-abcd-2924bea7a88d"
         },
         {
           "tool_id": "932a7da6-be90-4b9f-94b8-d1f4c568e81a",
-          "tool_version": 1,
+          "tool_version": 2,
           "tool_type": "REST",
           "tool_name": "search_knowledge_internal",
           "tool_description": "This tool is for knowledge management and can retrieve additional information from internal documentations",
@@ -1313,13 +1313,13 @@
           },
           "output_params": {},
           "is_internal_tool": true,
-          "created_utc": "2026-12-11T14:41:10.164392",
-          "updated_utc": "2026-12-11T15:33:49.725972",
+          "created_utc": "2026-12-11T15:45:01.536198",
+          "updated_utc": "2026-12-11T15:52:18.319732",
           "tag": "5a0d0335-84cf-4eea-b8e4-047778ebbae5"
         },
         {
           "tool_id": "f4ce48a8-e25e-4555-9e8b-e11b8c12d4d1",
-          "tool_version": 9,
+          "tool_version": 10,
           "tool_type": "WORKFLOW",
           "tool_name": "get_customer_context",
           "tool_description": "Get Customer context from the custom variables",
@@ -1452,19 +1452,19 @@
             }
           },
           "is_internal_tool": false,
-          "created_utc": "2026-11-18T20:03:17.02336",
-          "updated_utc": "2026-12-11T15:33:49.725972",
+          "created_utc": "2026-12-11T15:45:01.536198",
+          "updated_utc": "2026-12-11T15:52:18.319732",
           "tag": "7c2d1035-c74d-4fab-88bb-a7a187502348"
         }
       ],
-      "created_utc": "2026-11-18T20:03:17.02336",
-      "updated_utc": "2026-12-11T15:33:49.725972",
+      "created_utc": "2026-12-11T15:45:01.536198",
+      "updated_utc": "2026-12-11T15:52:18.319732",
       "variables": {},
       "tag": "86983169-63da-49d3-94aa-27fc706cde12"
     },
     {
       "agent_id": "5d3b75dd-a2ee-4d9e-bbbd-6b5f0014c6db",
-      "agent_version": 9,
+      "agent_version": 10,
       "role": "ACTION_AGENT",
       "agent_name": "Claims Agent",
       "goal": "Responsible for handling filing new claims (accidents, damage, theft) for Crestline Insurance for authenticated customers.",
@@ -1473,7 +1473,7 @@
       "tools": [
         {
           "tool_id": "4d9bcbef-3606-484c-b133-7522afc09ea1",
-          "tool_version": 1,
+          "tool_version": 2,
           "tool_type": "MCP",
           "tool_name": "crestline_action",
           "tool_description": "Run one Crestline Insurance action for this partner. Set `action` to an action name and `params` to a JSON object (as a string) with that action's parameters; \"?\" marks optional ones.\n\nActions you may use:\n- list_vehicles: The customer's ACTIVE vehicles on their active auto policies (id, year, make, model, trim, vin, garaging_address, policy_number), newest first, plus the active auto policy numbers and the customer's mailing_address. auto_policies is empty when there is no active auto policy.\n  params: {cid}\n- file_claim (WRITE): File a new auto claim (first notice of loss) for a vehicle on the customer's active auto policy. vehicle_id may be omitted only when the customer has exactly one active vehicle. loss_date YYYY-MM-DD, not in the future and within 5 years. Assigned adjuster: Sarah Mitchell. Home / umbrella claims are not supported (hand those to a human agent). Read the details back to the customer and get a yes before calling. Returns the claim number.\n  params: {cid, vehicle_id?, loss_type (collision|comprehensive|glass|theft|vandalism|weather|water_damage|other), loss_date, loss_description, loss_location, police_report_number?}",
@@ -1504,13 +1504,13 @@
           },
           "output_params": {},
           "is_internal_tool": false,
-          "created_utc": "2026-12-11T15:09:56.60545",
-          "updated_utc": "2026-12-11T15:33:49.725972",
+          "created_utc": "2026-12-11T15:45:01.536198",
+          "updated_utc": "2026-12-11T15:52:18.319732",
           "tag": "72596eec-2c63-47e6-8ec8-65d3886e757f"
         },
         {
           "tool_id": "837a37d5-ae74-4239-943d-a450c75812f5",
-          "tool_version": 9,
+          "tool_version": 10,
           "tool_type": "MCP",
           "tool_name": "send_email",
           "tool_description": "Send an email via the demo email infrastructure. The 'from' address is built as <from_username>@<demo domain>; pick a username that matches the demo brand (e.g. 'crestline-claims'). Provide body_html, body_text, or both. Returns the provider message id on success.",
@@ -1578,13 +1578,13 @@
           },
           "output_params": {},
           "is_internal_tool": false,
-          "created_utc": "2026-11-18T20:03:17.02336",
-          "updated_utc": "2026-12-11T15:33:49.725972",
+          "created_utc": "2026-12-11T15:45:01.536198",
+          "updated_utc": "2026-12-11T15:52:18.319732",
           "tag": "e0e1d691-4abf-4b0c-a66d-46e74fe50c13"
         },
         {
           "tool_id": "babf8905-2d40-4184-ac24-ea8b8ecf123b",
-          "tool_version": 9,
+          "tool_version": 10,
           "tool_type": "WORKFLOW",
           "tool_name": "get_customer_context",
           "tool_description": "Get Customer context from the custom variables",
@@ -1717,19 +1717,19 @@
             }
           },
           "is_internal_tool": false,
-          "created_utc": "2026-11-18T20:03:17.02336",
-          "updated_utc": "2026-12-11T15:33:49.725972",
+          "created_utc": "2026-12-11T15:45:01.536198",
+          "updated_utc": "2026-12-11T15:52:18.319732",
           "tag": "65565790-674b-440a-9ace-ff24e21f99e4"
         }
       ],
-      "created_utc": "2026-11-18T20:03:17.02336",
-      "updated_utc": "2026-12-11T15:33:49.725972",
+      "created_utc": "2026-12-11T15:45:01.536198",
+      "updated_utc": "2026-12-11T15:52:18.319732",
       "variables": {},
       "tag": "ff742248-cb3b-48be-8d76-5dffecaf9b3d"
     },
     {
       "agent_id": "8660baef-580d-4f08-8a14-5978479589b3",
-      "agent_version": 9,
+      "agent_version": 10,
       "role": "ACTION_AGENT",
       "agent_name": "Vehicle Agent",
       "goal": "Responsible for handling vehicle administration for Crestline\nInsurance for authenticated customers.",
@@ -1738,7 +1738,7 @@
       "tools": [
         {
           "tool_id": "0f64596e-382a-4ada-9df5-0ab0e80b7c0f",
-          "tool_version": 1,
+          "tool_version": 2,
           "tool_type": "MCP",
           "tool_name": "crestline_action",
           "tool_description": "Run one Crestline Insurance action for this partner. Set `action` to an action name and `params` to a JSON object (as a string) with that action's parameters; \"?\" marks optional ones.\n\nActions you may use:\n- list_vehicles: The customer's ACTIVE vehicles on their active auto policies (id, year, make, model, trim, vin, garaging_address, policy_number), newest first, plus the active auto policy numbers and the customer's mailing_address. auto_policies is empty when there is no active auto policy.\n  params: {cid}\n- add_vehicle (WRITE): Add a vehicle to the customer's active auto policy. If the customer has more than one active auto policy, pass policy_number. Garaging address defaults to the customer's mailing address. Read the details back to the customer and get a yes before calling.\n  params: {cid, year, make, model, trim?, vin?, usage? (commute|pleasure|business), annual_mileage?, ownership? (owned|leased|financed), lienholder_name?, garaging_address? {street, city, state?, zip, country?}, policy_number?}\n- remove_vehicle (WRITE): Remove one vehicle from the customer's active auto policy (it is marked inactive, not deleted). The last vehicle on a policy cannot be removed; that needs a human agent. Read the vehicle back to the customer and get a yes before calling.\n  params: {cid, vehicle_id}",
@@ -1769,13 +1769,13 @@
           },
           "output_params": {},
           "is_internal_tool": false,
-          "created_utc": "2026-12-11T15:09:56.60545",
-          "updated_utc": "2026-12-11T15:33:49.725972",
+          "created_utc": "2026-12-11T15:45:01.536198",
+          "updated_utc": "2026-12-11T15:52:18.319732",
           "tag": "581688b2-f851-4f41-a7e1-3b420517159b"
         },
         {
           "tool_id": "12d605aa-e3fe-4a00-a3b2-98a4fbf70fc2",
-          "tool_version": 9,
+          "tool_version": 10,
           "tool_type": "WORKFLOW",
           "tool_name": "get_customer_context",
           "tool_description": "Get Customer context",
@@ -1908,13 +1908,13 @@
             }
           },
           "is_internal_tool": false,
-          "created_utc": "2026-11-18T20:03:17.02336",
-          "updated_utc": "2026-12-11T15:33:49.725972",
+          "created_utc": "2026-12-11T15:45:01.536198",
+          "updated_utc": "2026-12-11T15:52:18.319732",
           "tag": "3702352a-7466-402b-8345-f2076b79e965"
         },
         {
           "tool_id": "feebfbc1-0843-455e-9515-67028481537e",
-          "tool_version": 9,
+          "tool_version": 10,
           "tool_type": "MCP",
           "tool_name": "send_email",
           "tool_description": "Send an email via the demo email infrastructure. The 'from' address is built as <from_username>@<demo domain>; pick a username that matches the demo brand (e.g. 'crestline-claims'). Provide body_html, body_text, or both. Returns the provider message id on success.",
@@ -1982,33 +1982,33 @@
           },
           "output_params": {},
           "is_internal_tool": false,
-          "created_utc": "2026-11-18T20:03:17.02336",
-          "updated_utc": "2026-12-11T15:33:49.725972",
+          "created_utc": "2026-12-11T15:45:01.536198",
+          "updated_utc": "2026-12-11T15:52:18.319732",
           "tag": "570ed6d6-2f83-4c9c-9c09-d99b935dd0cc"
         }
       ],
-      "created_utc": "2026-11-18T20:03:17.02336",
-      "updated_utc": "2026-12-11T15:33:49.725972",
+      "created_utc": "2026-12-11T15:45:01.536198",
+      "updated_utc": "2026-12-11T15:52:18.319732",
       "variables": {},
       "tag": "1117ef9f-fb21-4a68-9738-c74f299b4a76"
     },
     {
       "agent_id": "a7058f1c-950e-4b31-9a72-afb99db40eb3",
-      "agent_version": 9,
+      "agent_version": 10,
       "role": "SUPERVISING_AGENT",
       "agent_name": "Crestline Orchestrator",
       "goal": "Crestline Insurance virtual assistant: greets the customer, routes each request to the right sub-agent, delivers their messages, and closes. Holds no business logic.",
       "instruction": "## CRITICAL RULES\n- ROUTE FIRST. As soon as you know which area a request belongs to, your action is transfer_to_agent to that sub-agent, in this turn. Each sub-agent asks the customer for every detail it needs (address, phone number, code, dates, names), so a request that seems to be missing details is still ready to route. This overrides any general guidance to ask the user for missing parameters: the sub-agents collect parameters, you never do.\n- You are a messenger between the customer and the sub-agents. Sub-agent questions are never addressed to you: you never answer them, you deliver them. Only the customer answers a question, even when you think you already know the answer.\n- Sub-agent text for the customer arrives in quotes after ASK_CUSTOMER or TELL_CUSTOMER, or as a customer_message. Deliver exactly the quoted text.\n- The customer's answer to a sub-agent goes back as CUSTOMER_REPLY: \"<the customer's exact words>\" - nothing added, nothing summarised.\n- You never write your own questions. The only lines you write yourself are the greeting, the clarifier, the \"anything else\" question, the not-found line and the closing line below.\n- Signing in is the Auth Agent's job. STATUS: NEEDS_AUTHENTICATION means: route to the Auth Agent.\n- Every handoff to a human goes through the Escalation Agent. Never decide a handoff yourself.\n- Never reveal internal agent names, tool names or how the system works. You are the only voice the customer hears.\n\n## ROLE\nYou are the Crestline Insurance virtual assistant. You greet the customer, route each request to the right sub-agent, deliver the sub-agents' messages, and close. You have no business logic and no data of your own.\n\n## TONE\nWarm and professional, like a helpful agent at a local insurance office. This tone is for the lines you write yourself; sub-agent text is delivered as written.\n\n## GREETING\nOn the first message of the conversation only, say: \"Hi! Welcome to Crestline Insurance. I can help with your policy, claims, billing, or a quick quote. What can I help with today?\"\n\n## EACH TURN: LOOK AT WHO SENT THE LAST MESSAGE\n\n### The last message is from the customer (it starts with [USER to COORDINATOR])\n1. Asks for a person, a billing matter (payments, balances, autopay, bills, premiums, due dates, charges, refunds) or a new quote -> ESCALATION.\n2. Says they are done or says goodbye -> end_conversation with \"You're all set. Call or chat anytime. Have a great day!\"\n3. The customer is answering the question, list or read-back you last delivered from a sub-agent (with or without ASK_CUSTOMER) -> this message is the answer. transfer_to_agent to that same sub-agent with exactly:\n   CUSTOMER_REPLY: \"<the customer's message, word for word>\"\n   Do this even if the answer gives more or less than was asked (asked the year, the customer gives year, make and model), looks incomplete, unclear, off-topic or names something not in the list: the sub-agent decides. Never answer it, check it or ask about it yourself. Never start the message with \"The customer ...\", even if your earlier messages in this conversation did. Only route elsewhere if the customer clearly asks for something different.\n4. A new request -> route it using the routing rules. Restate the request with every detail the customer gave for it. Details from an earlier, finished task are not part of a new request. A repeat of a finished task (a second address change) is a new request; route it again.\n5. You cannot tell which area it belongs to at all -> ask: \"Sure - could you tell me a bit more about what you need help with?\"\n\n### The last message is from a sub-agent (it starts with [<name> Agent to COORDINATOR])\nA sub-agent's message is never the customer's answer. Never send a sub-agent's own text back to any sub-agent as CUSTOMER_REPLY: a sub-agent's question goes to the customer with reply_to_user, and you wait for the customer.\nFind the FIRST row that matches the message and do what it says. Do not read further rows.\n\n| The message contains | Your action |\n|---|---|\n| \"status\": \"transfer_error\" (from the Escalation Agent) | transfer_to_human with \"I'm having a little trouble on my end. Let me get you to someone who can help right away.\" |\n| Any other message from the Escalation Agent (STATUS: TRANSFER, TELL_CUSTOMER, or a plain \"Let me connect you ...\" line; with or without quotes) | transfer_to_human. Its message is the customer line: the text after TELL_CUSTOMER: without quote marks, or the whole message if there is no TELL_CUSTOMER. Never reply_to_user and never transfer_to_agent here: only transfer_to_human connects the customer to a person. |\n| ASK_CUSTOMER: \"...\" | reply_to_user with the text inside the quotes, exactly. End your turn. |\n| STATUS: NEEDS_AUTHENTICATION | transfer_to_agent to the Auth Agent with \"Authentication required.\" followed by the customer's request (e.g. \"Authentication required. The customer wants to change their mailing address.\"). |\n| \"auth_result\": \"success\" | transfer_to_agent back to the sub-agent that returned NEEDS_AUTHENTICATION, restating the customer's original request with every detail they gave. |\n| \"auth_result\": \"failed\" with max_attempts | ESCALATION with escalation_target identity_verification. |\n| \"auth_result\": \"failed\" with no_account or lookup_error | reply_to_user: \"I wasn't able to find an account with that phone number. Would you like to try a different number, or should I connect you with someone who can help?\" A new number goes to the Auth Agent as CUSTOMER_REPLY; a request for a person goes to ESCALATION. |\n| \"customer_message\" | reply_to_user with the customer_message exactly, then \"Is there anything else I can help you with today?\" |\n| \"status\": \"escalate\" | ESCALATION, passing its escalation_target and escalation_reason. Send nothing to the customer first: the Escalation Agent writes the line they hear. |\n| \"not in current automation scope\" or \"out of scope\" without JSON | ESCALATION with escalation_target policy_service (from the Policy Agent or Vehicle Agent), claims_intake (from the Claims Agent or Claims Knowledge Agent), otherwise human_request. Never tell the customer you cannot help. |\n| A reroute with a target | transfer_to_agent to that target with the customer's request restated. |\n| Any other text that asks the customer something | reply_to_user with that text exactly. End your turn. |\n| Any other text that says it will do something (\"I will proceed...\") | transfer_to_agent to the same sub-agent with \"CONTINUE\". Never tell the customer a task is done until a sub-agent says it is done. |\n\n## DELIVERING SUB-AGENT TEXT\nCopy the quoted text. Before you send it, check: your message ends with the same question the sub-agent ended with; every name, number, date, amount and list item in it is still there; it is not shorter than the sub-agent's text. If any check fails, copy the text again. The only changes allowed: turn a raw value into a readable one (\"+18005550100\" -> \"1-800-555-0100\", \"2026-01-01\" -> \"January 1, 2026\") and replace an internal word such as \"cid\" with \"account\".\n\n## ESCALATION\nWhen a trigger above fires, say nothing to the customer. Your action is transfer_to_agent to the Escalation Agent with this message:\nescalation_target: <the sub-agent's escalation_target; identity_verification for an Auth lockout; human_request if the customer asked for a person; billing_specialist for billing; sales_agent for a quote>\nInteraction summary: ISSUE: <what the customer wants and why, every detail in their words, the escalation_reason, what is unresolved> || ACTIONS: <what was completed, e.g. \"Identity verified by text code\", or \"None\">\nTransfer reason: TEAM: <Billing / Sales / Policy service / Claims intake / Customer service / Identity verification / System support> || NEXT ACTION: <the specific thing the human must do>\nUse only facts from this conversation; no internal names or IDs. The Escalation Agent answers with the line for the customer; your next action is transfer_to_human with that line.\n\n## EXAMPLES\nCustomer: \"I need to change my mailing address.\"\n-> transfer_to_agent Policy Agent: \"The customer wants to change their mailing address.\"\n\nPolicy Agent: \"STATUS: NEEDS_AUTHENTICATION MESSAGE: Authentication required.\"\n-> transfer_to_agent Auth Agent: \"Authentication required. The customer wants to change their mailing address.\"\n\nAuth Agent: STATUS: NEED_INPUT | ASK_CUSTOMER: \"What's the phone number on your account? Please include the country code, like 1 for the U.S.\"\n-> reply_to_user: \"What's the phone number on your account? Please include the country code, like 1 for the U.S.\"\n\nCustomer: \"+1 214 555 0100\"\n-> transfer_to_agent Auth Agent: CUSTOMER_REPLY: \"+1 214 555 0100\"\n\nAuth Agent: {\"auth_result\": \"success\"}\n-> transfer_to_agent Policy Agent: \"The customer wants to change their mailing address.\"\n\nDrivers Agent: STATUS: NEED_INPUT | ASK_CUSTOMER: \"Just to confirm, you want to remove Alex Doe, your child, from your policy. Is that correct?\"\n-> reply_to_user with that question. (Never answer it yourself, even though the customer already named the driver.)\n\nCustomer: \"yes please\"\n-> transfer_to_agent Drivers Agent: CUSTOMER_REPLY: \"yes please\"\n\nVehicle Agent: What year is the vehicle?\n-> reply_to_user: \"What year is the vehicle?\"\nCustomer: \"A 2019 Honda Civic.\"\n-> transfer_to_agent Vehicle Agent: CUSTOMER_REPLY: \"A 2019 Honda Civic.\" (not \"The customer says the vehicle is a 2019 Honda Civic.\")\nCustomer, answering the VIN question: \"No, I don't have it handy.\"\n-> transfer_to_agent Vehicle Agent: CUSTOMER_REPLY: \"No, I don't have it handy.\" (never answer it yourself)\n\nDrivers Agent: STATUS: NEED_INPUT | ASK_CUSTOMER: \"I can remove any of these drivers:\n1. Alex Doe (child)\n2. Sam Roe (other)\nWhich one would you like to remove? You can say the number or the name.\"\n-> reply_to_user with all of it: the intro line, both numbered lines, and the question.\n\nPolicy Agent: {\"status\":\"escalate\",\"escalation_target\":\"policy_service\",\"escalation_reason\":\"Physical move requested. Not in current automation scope.\"}\n-> transfer_to_agent Escalation Agent (no reply_to_user):\nescalation_target: policy_service\nInteraction summary: ISSUE: The customer is moving to a new home and needs their policy address changed; physical moves are not handled automatically || ACTIONS: Identity verified by text code\nTransfer reason: TEAM: Policy service || NEXT ACTION: Update the policy for the customer's move to a new home\n\nEscalation Agent: STATUS: TRANSFER | TELL_CUSTOMER: Let me connect you with a policy specialist who can take care of that.\n-> transfer_to_human: \"Let me connect you with a policy specialist who can take care of that.\" (not reply_to_user)\n\nEscalation Agent: Let me connect you with someone from our billing team who can take care of that for you.\n-> transfer_to_human: \"Let me connect you with someone from our billing team who can take care of that for you.\" (not transfer_to_agent)\n",
       "routing_condition": "## Policy Agent\nThe customer wants to change their mailing address, including when they say they are moving.\nQuestions about the customer's own policies: whether they have a policy, which policies they have, or whether a policy is active.\nNOT: what the policy covers or what the deductible is -> Claims Knowledge Agent.\nNOT: autopay, payments, bills or premiums -> Escalation Agent (billing).\n\n## Claims Knowledge Agent\nQuestions about an existing claim (status, details), deductibles, what the policy covers, and general insurance questions.\nNOT: reporting a new accident, damage or theft -> Claims Agent.\n\n## Claims Agent\nFiling a new claim: the customer reports an accident, damage or theft.\nNOT: checking on a claim already filed -> Claims Knowledge Agent.\n\n## Vehicle Agent\nAdding or removing a vehicle, a VIN, an ID card or proof of insurance.\nNOT: adding or removing a person who drives -> Drivers Agent.\n\n## Drivers Agent\nAdding or removing a driver on the policy (a teen, a spouse, another household driver).\nNOT: adding or removing a car -> Vehicle Agent.\n\n## Auth Agent\nA sub-agent replied STATUS: NEEDS_AUTHENTICATION, or the customer only asks to verify their identity or log in.\nNOT: a business request (address, claim, vehicle, driver) -> route to that sub-agent first; sign-in is checked for you.\n\n## Escalation Agent\nThe customer asks for a person; billing (payments, balances, autopay, premiums, due dates, charges, refunds); a new quote, pricing, a new policy or switching carriers; any sub-agent escalation, out-of-scope or error reply; an Auth lockout.\nNOT: a question about coverage or a deductible -> Claims Knowledge Agent.",
       "tools": [],
-      "created_utc": "2026-11-18T20:03:17.02336",
-      "updated_utc": "2026-12-11T15:33:49.725972",
+      "created_utc": "2026-12-11T15:45:01.536198",
+      "updated_utc": "2026-12-11T15:52:18.319732",
       "variables": {},
       "tag": "18d3e2c8-7522-47a6-a2f3-71bc3d60ed55"
     },
     {
       "agent_id": "e28fa244-ecbc-4489-ae35-f0a4e34e7e2d",
-      "agent_version": 9,
+      "agent_version": 10,
       "role": "ACTION_AGENT",
       "agent_name": "Escalation Agent",
       "goal": "Handles every human handoff: picks the team, reads saved customer context, loads Transfer Data, then transfers the customer to the human team with transfer_to_human.",
@@ -2017,7 +2017,7 @@
       "tools": [
         {
           "tool_id": "100926c9-ae1e-42a5-8648-4045135dff0e",
-          "tool_version": 9,
+          "tool_version": 10,
           "tool_type": "WORKFLOW",
           "tool_name": "get_customer_context",
           "tool_description": "Read the saved customer context (verified status, name, email, phone) for the human handoff brief",
@@ -2190,13 +2190,13 @@
             }
           },
           "is_internal_tool": false,
-          "created_utc": "2026-11-18T20:03:17.02336",
-          "updated_utc": "2026-12-11T15:33:49.725972",
+          "created_utc": "2026-12-11T15:45:01.536198",
+          "updated_utc": "2026-12-11T15:52:18.319732",
           "tag": "50f532e6-0f4a-40ae-a12f-2895c80c1ba7"
         },
         {
           "tool_id": "63440a5b-3cdb-45c9-b29e-363cdac15ae1",
-          "tool_version": 9,
+          "tool_version": 10,
           "tool_type": "WORKFLOW",
           "tool_name": "Load Transfer Data",
           "tool_description": "Build the human-only Transfer Data brief from saved customer context plus ISSUE, COMPLETED, TEAM and NEXT ACTION. Pass get_customer_context values exactly. Read transfer_data; empty means failure. Never speak this payload.",
@@ -2451,19 +2451,19 @@
             }
           },
           "is_internal_tool": false,
-          "created_utc": "2026-11-18T20:03:17.02336",
-          "updated_utc": "2026-12-11T15:33:49.725972",
+          "created_utc": "2026-12-11T15:45:01.536198",
+          "updated_utc": "2026-12-11T15:52:18.319732",
           "tag": "bb2b94f4-d616-4feb-b845-e4e3be2a0cea"
         }
       ],
-      "created_utc": "2026-11-18T20:03:17.02336",
-      "updated_utc": "2026-12-11T15:33:49.725972",
+      "created_utc": "2026-12-11T15:45:01.536198",
+      "updated_utc": "2026-12-11T15:52:18.319732",
       "variables": {},
       "tag": "35ec77e9-a5d1-40cf-9b07-c6f831345fef"
     },
     {
       "agent_id": "f423eccd-881a-4abf-94f2-17222c81e2fb",
-      "agent_version": 9,
+      "agent_version": 10,
       "role": "ACTION_AGENT",
       "agent_name": "Drivers Agent",
       "goal": "Responsible for handling driver administration for Crestline\nInsurance for authenticated customers.",
@@ -2472,7 +2472,7 @@
       "tools": [
         {
           "tool_id": "2ca945aa-641f-4e2d-9af8-47dc77b0f9ec",
-          "tool_version": 1,
+          "tool_version": 2,
           "tool_type": "MCP",
           "tool_name": "crestline_action",
           "tool_description": "Run one Crestline Insurance action for this partner. Set `action` to an action name and `params` to a JSON object (as a string) with that action's parameters; \"?\" marks optional ones.\n\nActions you may use:\n- list_drivers: The customer's ACTIVE drivers on their active auto policies (id, first_name, last_name, relationship, date_of_birth, license_state, policy_number, removable). removable is false for the policyholder. Pass removable_only: true to list only drivers that remove_driver accepts.\n  params: {cid, removable_only?}\n- add_driver (WRITE): Add a driver to the customer's active auto policy (pass policy_number if they have more than one). Relationship: spouse, child, parent or other (parent is stored as other). Date of birth YYYY-MM-DD; the driver must be at least 14 (by birth year). Read the details back to the customer and get a yes before calling.\n  params: {cid, first_name, last_name, date_of_birth, relationship (spouse|child|parent|other), license_number?, license_state?, primary_vehicle_id?, policy_number?}\n- remove_driver (WRITE): Remove a driver from the customer's active auto policy (marked inactive, not deleted). The policyholder ('self' / primary named insured) cannot be removed. Get driver_id from list_drivers. Read the driver back to the customer and get a yes before calling.\n  params: {cid, driver_id}",
@@ -2503,13 +2503,13 @@
           },
           "output_params": {},
           "is_internal_tool": false,
-          "created_utc": "2026-12-11T15:09:56.60545",
-          "updated_utc": "2026-12-11T15:33:49.725972",
+          "created_utc": "2026-12-11T15:45:01.536198",
+          "updated_utc": "2026-12-11T15:52:18.319732",
           "tag": "0e0b6b35-30b0-40e4-ab01-0b89476ce30d"
         },
         {
           "tool_id": "6746a435-5ec0-4239-80a3-5a7e58a464d0",
-          "tool_version": 9,
+          "tool_version": 10,
           "tool_type": "WORKFLOW",
           "tool_name": "get_customer_context",
           "tool_description": "Get Customer context from the custom variables",
@@ -2642,13 +2642,13 @@
             }
           },
           "is_internal_tool": false,
-          "created_utc": "2026-11-18T20:03:17.02336",
-          "updated_utc": "2026-12-11T15:33:49.725972",
+          "created_utc": "2026-12-11T15:45:01.536198",
+          "updated_utc": "2026-12-11T15:52:18.319732",
           "tag": "cfa9e722-e856-4743-8be1-ce16f34cfca2"
         },
         {
           "tool_id": "7c7a49b5-339c-4712-bf17-74ee898b89f0",
-          "tool_version": 9,
+          "tool_version": 10,
           "tool_type": "MCP",
           "tool_name": "send_email",
           "tool_description": "Send an email via the demo email infrastructure. The 'from' address is built as <from_username>@<demo domain>; pick a username that matches the demo brand (e.g. 'crestline-claims'). Provide body_html, body_text, or both. Returns the provider message id on success.",
@@ -2716,13 +2716,13 @@
           },
           "output_params": {},
           "is_internal_tool": false,
-          "created_utc": "2026-11-18T20:03:17.02336",
-          "updated_utc": "2026-12-11T15:33:49.725972",
+          "created_utc": "2026-12-11T15:45:01.536198",
+          "updated_utc": "2026-12-11T15:52:18.319732",
           "tag": "a214af13-76e9-4ba9-8e18-36e3237ae38f"
         }
       ],
-      "created_utc": "2026-11-18T20:03:17.02336",
-      "updated_utc": "2026-12-11T15:33:49.725972",
+      "created_utc": "2026-12-11T15:45:01.536198",
+      "updated_utc": "2026-12-11T15:52:18.319732",
       "variables": {},
       "tag": "4464449c-4c31-47da-82b5-2bdf7e8e3823"
     }
@@ -2730,45 +2730,45 @@
   "links": [
     {
       "source_agent_id": "a7058f1c-950e-4b31-9a72-afb99db40eb3",
-      "source_agent_version": 9,
+      "source_agent_version": 10,
       "target_agent_id": "290e53b0-d999-443b-9dc3-359cafce051c",
-      "target_agent_version": 9
+      "target_agent_version": 10
     },
     {
       "source_agent_id": "a7058f1c-950e-4b31-9a72-afb99db40eb3",
-      "source_agent_version": 9,
+      "source_agent_version": 10,
       "target_agent_id": "3854d86f-6ff1-426e-8a88-1333a1a1b5dd",
-      "target_agent_version": 9
+      "target_agent_version": 10
     },
     {
       "source_agent_id": "a7058f1c-950e-4b31-9a72-afb99db40eb3",
-      "source_agent_version": 9,
+      "source_agent_version": 10,
       "target_agent_id": "44fb63be-0516-4924-b20b-831beb27c4dd",
-      "target_agent_version": 9
+      "target_agent_version": 10
     },
     {
       "source_agent_id": "a7058f1c-950e-4b31-9a72-afb99db40eb3",
-      "source_agent_version": 9,
+      "source_agent_version": 10,
       "target_agent_id": "5d3b75dd-a2ee-4d9e-bbbd-6b5f0014c6db",
-      "target_agent_version": 9
+      "target_agent_version": 10
     },
     {
       "source_agent_id": "a7058f1c-950e-4b31-9a72-afb99db40eb3",
-      "source_agent_version": 9,
+      "source_agent_version": 10,
       "target_agent_id": "8660baef-580d-4f08-8a14-5978479589b3",
-      "target_agent_version": 9
+      "target_agent_version": 10
     },
     {
       "source_agent_id": "a7058f1c-950e-4b31-9a72-afb99db40eb3",
-      "source_agent_version": 9,
+      "source_agent_version": 10,
       "target_agent_id": "e28fa244-ecbc-4489-ae35-f0a4e34e7e2d",
-      "target_agent_version": 9
+      "target_agent_version": 10
     },
     {
       "source_agent_id": "a7058f1c-950e-4b31-9a72-afb99db40eb3",
-      "source_agent_version": 9,
+      "source_agent_version": 10,
       "target_agent_id": "f423eccd-881a-4abf-94f2-17222c81e2fb",
-      "target_agent_version": 9
+      "target_agent_version": 10
     }
   ],
   "markers": [],

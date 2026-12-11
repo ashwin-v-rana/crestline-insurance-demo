@@ -246,7 +246,11 @@ escalates instead of asking); relationship `parent` is accepted
 added without it); loss dates must be today or earlier and within 5
 years (the Claims Agent re-asks); vehicle years 1900 to next year.
 `verify_otp`'s `otp_next_step` text names `crestline_action` /
-`log_auth_event` (it named `execute_sql` until v27). The section
+`log_auth_event` (it named `execute_sql` until v27).
+v28: after `log_auth_event` the Auth Agent must reply exactly
+`{"auth_result": "success"}`. In v27 the receipt (`"result":
+"success"`) made it answer in prose in most runs (5 of 36 correct)
+and sometimes invent a question about the request; v28 11 of 11. The section
 "Customer identity in sub-agents" below describes the SQL era; the
 customer-ID rule itself still applies, with `cid` in
 `crestline_params`.
