@@ -5,7 +5,8 @@
 // Env: TD_TEST_PHONE (required: phone of the test customer, E.164), TD_ACCOUNT_ID, TD_ORIGIN.
 // Scenarios: address | lockout | person | billing | billing_q | quote | driver_add |
 //   driver_remove | vehicle_add | vehicle_remove | claim_status | policy_status |
-//   driver_add_split | vehicle_add_split (answer name / vehicle one piece at a time) | probe:<first message>
+//   driver_add_split | vehicle_add_split (answer name / vehicle one piece at a time) |
+//   claim_file (files a real glass claim on the test customer; delete it afterwards) | probe:<first message>
 const fs = require('fs');
 const crypto = require('crypto');
 const WebSocket = require('ws');
@@ -40,6 +41,7 @@ const OPENERS = {
   policy_status: 'Do I have an active policy?',
   driver_add_split: "I'd like to add my son as a driver on my auto policy.",
   vehicle_add_split: "I'd like to add a car to my auto policy.",
+  claim_file: 'A rock cracked the windshield on my car yesterday and I need to file a claim.',
 };
 const DRIVER = { first: 'Sam', last: 'Testdriver', dob: '03-14-2008' };
 // Test vehicle: added by vehicle_add, removed by vehicle_remove. A make no real policy holds.
@@ -47,6 +49,14 @@ const VEHICLE = { year: '1957', make: 'Studebaker', model: 'Champion' };
 // The remove scenarios only ever agree to remove the test record.
 // *_split scenarios answer the name and the vehicle one piece at a time.
 const SPLIT = /_split$/.test(scenario);
+// Test claim (claim_file): a glass loss yesterday (UTC). Its description marks it for cleanup.
+const LOSS_DAY = new Date(Date.now() - 864e5);
+const CLAIM = {
+  date: `${String(LOSS_DAY.getUTCMonth() + 1).padStart(2, '0')}/${String(LOSS_DAY.getUTCDate()).padStart(2, '0')}/${LOSS_DAY.getUTCFullYear()}`,
+  type: 'Glass.',
+  location: 'Main Street in Plano, Texas.',
+  description: 'A rock hit my windshield on the highway and cracked it. Automated test claim.',
+};
 const REMOVE_TARGET = { driver_remove: DRIVER.last, vehicle_remove: VEHICLE.make }[scenario];
 
 function sentPin() {
@@ -74,6 +84,17 @@ function nextUserMessage(agent) {
   if (/(correct|confirm|is that right|shall i|should i|go ahead)\W*$|is that correct|are you sure/.test(a)) {
     if (REMOVE_TARGET && !a.includes(REMOVE_TARGET.toLowerCase())) return 'No, that is not the one.';
     return 'Yes, that is correct.';
+  }
+  // Claims Agent (FNOL) fields; before the vehicle and address rules.
+  if (scenario === 'claim_file') {
+    if (/everyone safe/.test(a)) return 'Everyone is safe, nobody was hurt.';
+    if (/which vehicle|which car|vehicle was involved/.test(a)) return 'The first one.';
+    if (/\bdate\b|when did|what day/.test(a)) return CLAIM.date;
+    if (/confirm the year|which year/.test(a)) return String(LOSS_DAY.getUTCFullYear());
+    if (/type of loss|what type|kind of (loss|damage)/.test(a)) return CLAIM.type;
+    if (/where did|where (was|were|it)|location/.test(a)) return CLAIM.location;
+    if (/describe|what happened|in your own words/.test(a)) return CLAIM.description;
+    if (/police report/.test(a)) return 'No, there was no police report.';
   }
   if (/add a (vehicle|driver).*or remove/.test(a)) return /remove/.test(scenario) ? 'Remove.' : 'Add.';
   // Vehicle Agent fields (add flow).

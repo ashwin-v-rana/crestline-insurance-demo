@@ -21,5 +21,6 @@ run policy_status_1 policy_status & run policy_status_2 policy_status & wait
 (run vehicle_add_1 vehicle_add && run vehicle_remove_1 vehicle_remove) & wait
 (run driver_add_split_1 driver_add_split && run driver_remove_2 driver_remove) &
 (run vehicle_add_split_1 vehicle_add_split && run vehicle_remove_2 vehicle_remove) & wait
-run address_2 address & run claim_status_2 claim_status & wait
+run address_2 address & run claim_status_2 claim_status & run claim_file_1 claim_file & wait
+# claim_file creates a real claim (description contains "Automated test claim"): delete it after the run.
 python3 -I td_score.py $OUT/*.json | grep -E '^(PASS|FAIL)'

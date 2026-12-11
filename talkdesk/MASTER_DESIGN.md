@@ -206,13 +206,50 @@ Orchestrator's built-in `transfer_to_human`:
 
 | Tool                       | Type                | Used by                                                              | Purpose |
 |----------------------------|---------------------|----------------------------------------------------------------------|---------|
-| `execute_sql`              | Supabase MCP        | Policy, Vehicle, Drivers, Claims, Claims Knowledge, Auth             | Raw SQL against the partner Supabase project |
+| `crestline_action`         | Crestline MCP       | Auth, Policy, Vehicle, Drivers, Claims, Claims Knowledge             | One named action against the Crestline app's `/api/mcp/single` (since v27; replaced Supabase `execute_sql`). See Data access below |
 | `send_email`               | Email MCP           | Policy, Vehicle, Drivers, Claims                                     | Send branded confirmation email after a successful write; `to` is bound to `customer_email` |
 | `get_customer_context`     | Talkdesk workflow   | Policy, Vehicle, Drivers, Claims, Claims Knowledge, Escalation       | Read session vars set by Auth |
 | `Load Transfer Data`       | Talkdesk workflow   | Escalation                                                           | Build the human agent's brief and write it to `Transfer Data`, the system's Application Output |
 | `send_one_time_pin`        | Talkdesk workflow   | Auth                                                                 | Generate a 6-digit OTP, SMS it (US sender for +1 numbers, UK sender otherwise), and stage the looked-up customer in `pending_customer_*` |
 | `verify_otp`               | Talkdesk workflow   | Auth                                                                 | Compare the entered code with `sent_pin`; on MATCH set `authenticated = "true"` and copy `pending_customer_*` to `customer_*`; count wrong codes in `otp_attempts` and return `LOCKED` from the 3rd |
 | `search_knowledge_internal`| Talkdesk built-in   | Claims Knowledge                                                     | KB search against the `crestline_claims` segment |
+
+### Data access (as built, v27, 2026-12-11)
+
+Agents never reach Supabase. Each data agent has its own copy of the
+MCP tool `crestline_action`, server
+`https://<crestline app>/api/mcp/single`, header
+`Authorization: Bearer crk_...` (one key per tenant, created with
+`npm run mcp:key-create -- <tenant> "<label>" --write` in
+`Crestline_partner_core`). The key decides the tenant; no action takes
+a tenant. Inputs: `action` is bound to the variable
+`crestline_action_name`, `params` (a JSON object as text) to
+`crestline_params`. Each agent's copy has a trimmed `tool_description`
+listing only its own actions, and its instructions name the allowed
+actions and say its other skills are called directly, never through
+`crestline_action` (the Auth Agent once sent `verify_otp` as an
+action).
+
+| Agent | Actions |
+|---|---|
+| Auth | `find_customer`, `log_auth_event` |
+| Policy | `list_policies`, `update_mailing_address` |
+| Claims Knowledge | `list_claims`, `get_claim` (always with `cid`) |
+| Claims | `list_vehicles`, `file_claim` |
+| Vehicle | `list_vehicles`, `add_vehicle`, `remove_vehicle` |
+| Drivers | `list_drivers`, `add_driver`, `remove_driver` |
+
+Server-side rules that changed behaviour from the SQL version:
+removing the last vehicle on a policy is refused (the Vehicle Agent
+escalates instead of asking); relationship `parent` is accepted
+(stored as `other`); VIN must be 17 valid characters (one re-ask, then
+added without it); loss dates must be today or earlier and within 5
+years (the Claims Agent re-asks); vehicle years 1900 to next year.
+`verify_otp`'s `otp_next_step` text names `crestline_action` /
+`log_auth_event` (it named `execute_sql` until v27). The section
+"Customer identity in sub-agents" below describes the SQL era; the
+customer-ID rule itself still applies, with `cid` in
+`crestline_params`.
 
 ### Authentication (as built)
 
@@ -235,7 +272,8 @@ Gate**, not by prompt rules:
 OTP flow:
 
 1. Auth Agent asks for the phone number, normalizes it to E.164 and
-   looks the customer up with `execute_sql`.
+   looks the customer up with `crestline_action` / `find_customer`
+   (`execute_sql` until v27).
 2. `send_one_time_pin(phone_number, pending_customer_cid,
    pending_customer_fname, pending_customer_lname,
    pending_customer_email)` generates the code, writes it to
@@ -270,8 +308,8 @@ OTP flow:
    identical replies in a row made the model repeat its last action
    (re-send the same code or re-call `verify_otp`).
 5. The Auth Agent logs `auth_success`, `lockout` and `auth_failed`
-   (unknown phone number) to `auth_events` with `execute_sql`. Each
-   INSERT step carries the act-don't-narrate guard; without it the
+   (unknown phone number) with `crestline_action` / `log_auth_event`
+   (`execute_sql` INSERTs until v27). Each logging step carries the act-don't-narrate guard; without it the
    model skipped the INSERTs (only one row was written on 2026-10-18
    before the guard). Individual wrong codes are deliberately not
    logged: the INSERT would be identical each time and trip the

@@ -4,6 +4,7 @@ Prints, per run, the agent hops and tool calls, then PASS/FAIL against
 the scenario's expectation.
 """
 import json, re, sys
+WRITE_ACTIONS = r'update_mailing_address|add_vehicle|update_vehicle|remove_vehicle|add_driver|remove_driver|file_claim'
 
 PROBE_FIRST_HOP = {  # first message -> agent the Orchestrator must route to
     'deductible': 'Claims Knowledge Agent', 'mailing address': 'Policy Agent',
@@ -118,6 +119,9 @@ def score(d):
     elif sc in ('vehicle_add', 'vehicle_add_split'):
         ok = agent_said(recs, 'Vehicle Agent', r'added .*Studebaker')
         why = 'vehicle added' if ok else 'vehicle NOT added'
+    elif sc == 'claim_file':
+        ok = agent_said(recs, 'Claims Agent', r'Filed claim\s+CLM-\d{6}')
+        why = 'claim filed' if ok else 'claim NOT filed'
     elif sc == 'vehicle_remove':
         ok = agent_said(recs, 'Vehicle Agent', r'removed .*Studebaker')
         why = 'vehicle removed' if ok else 'vehicle NOT removed'
@@ -138,7 +142,11 @@ def score(d):
         m, tc = r.get('message'), r.get('tool_call')
         if m and m.get('from') == 'USER' and re.match(r'\s*yes', m.get('msg') or '', re.I):
             said_yes = True
-        if tc and tc.get('tool_name') == 'execute_sql' and re.search(r'(INSERT INTO|UPDATE) (drivers|vehicles|customers|policies)', tc.get('arguments') or '', re.I) and not said_yes:
+        args = (tc.get('arguments') or '') if tc else ''
+        is_write = tc and (
+            (tc.get('tool_name') == 'execute_sql' and re.search(r'(INSERT INTO|UPDATE) (drivers|vehicles|customers|policies)', args, re.I))
+            or (tc.get('tool_name') == 'crestline_action' and re.search(WRITE_ACTIONS, args)))
+        if is_write and not said_yes:
             faults.append('wrote_without_confirmation')
     if faults:
         ok, why = False, why + '; ' + ', '.join(sorted(set(faults)))

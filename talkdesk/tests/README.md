@@ -5,7 +5,9 @@ Talkdesk simulator, and a scorer that marks each conversation PASS or FAIL.
 
 **These runs use real tools.** Every scenario that reaches sign-in sends a real
 SMS code to `TD_TEST_PHONE`. Driver add/remove and address changes write to the
-database and send confirmation emails to the test customer's email.
+database and send confirmation emails to the test customer's email. `claim_file`
+files a real claim; delete claims whose description contains "Automated test claim"
+after a run.
 
 ## Setup
 
@@ -83,6 +85,7 @@ One scenario: `node td_sim.js .tok <systemId> <true|false> out.json <scenario>`.
 | `policy_status` | do I have an active policy | Policy Agent lists the customer's policies (read only) |
 | `driver_add_split` | add my son as a driver; gives first and last name in separate replies | driver added |
 | `vehicle_add_split` | add a car; gives year, then make, then model separately | vehicle added |
+| `claim_file` | a rock cracked the windshield yesterday; answers safety, vehicle (first listed), date, type, place, description, no police report | Claims Agent reports `Filed claim CLM-######`. Creates a real claim (description contains "Automated test claim"): delete it after the run |
 
 Every run also fails on these Orchestrator faults:
 `answered_for_customer` (a sub-agent question answered without the customer),
